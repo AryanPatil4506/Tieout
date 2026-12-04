@@ -1,0 +1,33 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# SEC caches (regenerable)
+company_metadata/
+filing_indexes/
+company_tickers.json
+
+# Frozen corpus files (large; the manifest and journal are committed instead)
+corpus/raw/
+corpus/processed/
+corpus/quarantine/
+
+# Scratch and logs
+test_bytes/
+no_ex991.log
+
+# Experiment tracking and model artifacts
+mlruns/
+wandb/
+models/
+
+# Editor and OS
+.idea/
+.vscode/
+.DS_Store
