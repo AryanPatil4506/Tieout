@@ -17,6 +17,7 @@ calls for the same ticker/CIK make no further network requests.
 
 import json
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -24,7 +25,7 @@ from pydantic import BaseModel
 from bs4 import BeautifulSoup
 from pathlib import Path
 
-import re
+from corpus.validate import strip_injected_tag
 
 load_dotenv()
 
@@ -76,14 +77,30 @@ def _load_cache(PATH: str, file_type: str):
             return f.read()
 
 
+def _get_with_retries(URL: str, attempts=5):
+    status = None
+    for attempt in range(attempts):
+        wait = 2 * (attempt + 1)
+        try:
+            response = requests.get(url=URL, headers=headers, timeout=30)
+        except requests.RequestException:
+            status = "network error"
+        else:
+            status = response.status_code
+            if status == 200:
+                return response
+            retry_after = response.headers.get("Retry-After")
+            if status in (403, 429) and retry_after and retry_after.isdigit():
+                wait = int(retry_after)
+            elif status < 500:
+                break
+        if attempt < attempts - 1:
+            time.sleep(wait)
+    raise RuntimeError(f"Failed to fetch {URL}: {status}")
+
+
 def _fetch_and_cache(URL: str, PATH: str, file_type: str):
-    response = requests.get(URL, headers=headers)
-
-    if response.status_code != 200:
-        raise RuntimeError(
-            f"Failed to fetch {URL} — status {response.status_code}"
-        )
-
+    response = _get_with_retries(URL=URL)
     os.makedirs(os.path.dirname(PATH) or ".", exist_ok=True)
     tmp_path = PATH + ".tmp"
 
@@ -93,12 +110,16 @@ def _fetch_and_cache(URL: str, PATH: str, file_type: str):
             json.dump(data, f)
 
     else:
-        data = response.text
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        data = response.content
+        with open(tmp_path, "wb") as f:
             f.write(data)
 
     os.replace(tmp_path, PATH)
     return data
+
+
+def fetch_document(URL: str):
+    return _get_with_retries(URL=URL).content
 
 
 def get_cik(company_ticker: str) -> str:
@@ -174,166 +195,27 @@ def parse_filing_index(html: str, accession_number: str) -> FilingIndex:
                 continue
 
             link = cells[2].find("a")
+
             if link is None:
                 print(f"WARNING {accession_number}: row without link skipped")
                 continue
+            else:
+                if link["href"].startswith("/ix?doc="):
+                    loc = link["href"].split("doc=", 1)[1]
+                else:
+                    loc = link["href"]
 
             size_text = cells[4].get_text(strip=True)
             filing_idx_rows.append(
                 FilingIndexRow(
                     doc_type=cells[3].get_text(strip=True),
                     doc_description=cells[1].get_text(strip=True),
-                    doc_location=link["href"],
+                    doc_location=loc,
                     doc_size=int(size_text) if size_text else None,
                 )
             )
 
     return FilingIndex(accession_number=accession_number, rows=filing_idx_rows)
-
-
-'''
-def byte_checker(idx_row, accession_with_dash):
-
-    if idx_row.doc_type == "EX-99.1":
-
-        LINK_EX991 = f"https://www.sec.gov{idx_row.doc_location}"
-        provided_size = idx_row.doc_size
-
-        path_test = f"test_bytes/{accession_with_dash}_ex991.html"
-
-        ex991 = requests.get(
-            url=LINK_EX991,
-            headers=headers,
-            timeout=30
-        )
-        ex991.raise_for_status()
-
-        raw_content = ex991.content
-        raw_size = len(raw_content)
-
-        start_marker = b"<TEXT>"
-        end_marker = b"</TEXT>"
-
-        start = raw_content.find(start_marker)
-        end = raw_content.rfind(end_marker)
-
-        if start == -1 or end == -1 or end < start:
-            raise ValueError(
-                f"Could not identify <TEXT> boundaries for {accession_with_dash}"
-            )
-
-        html_bytes = raw_content[
-            start + len(start_marker):end
-        ]
-
-        wrapper_bytes = (
-            raw_content[:start + len(start_marker)]
-            + raw_content[end:]
-        )
-
-        html_size = len(html_bytes)
-        wrapper_size = len(wrapper_bytes)
-
-        # Exact candidate tag observed in the previous investigation
-        candidate_tag = (
-            b'<script type="text/javascript"  '
-            b'src="/InwFhQ46E/CkOtRJ2Kw/1i9bJVmfQz0mGwYQ/'
-            b'Qk1QICE/Xk/plNCtHahI"></script>'
-        )
-
-        # Count all script openings in the extracted HTML
-        script_count = html_bytes.lower().count(b"<script")
-
-        # Count exact occurrences of the candidate tag
-        candidate_count = html_bytes.count(candidate_tag)
-
-        # Find candidate tag and inspect preceding bytes
-        tag_position = html_bytes.find(candidate_tag)
-
-        if tag_position != -1:
-            preceding_40_bytes = html_bytes[
-                max(0, tag_position - 40):tag_position
-            ]
-        else:
-            preceding_40_bytes = None
-
-        # Check whether the exact candidate tag occurs at the end,
-        # immediately before </body>, allowing whitespace.
-        terminal_pattern = re.compile(
-            re.escape(candidate_tag) + rb"\s*</body>\s*</html>\s*$",
-            re.IGNORECASE
-        )
-
-        terminal_match = bool(terminal_pattern.search(html_bytes))
-
-        
-        print("\n" + "=" * 75)
-        print("ACCESSION:", accession_with_dash)
-        print("=" * 75)
-
-        print("HTTP Status:", ex991.status_code)
-        print("Raw response size:", raw_size)
-        print("Provided size:", provided_size)
-        print("HTML document:", html_size, "bytes")
-        print("Wrapper:", wrapper_size, "bytes")
-
-        print("Raw - Provided:", raw_size - provided_size)
-        print("Raw - HTML:", raw_size - html_size)
-        print("Provided - HTML:", provided_size - html_size)
-        
-
-        print("\n--- Candidate Script Analysis ---")
-        print("Candidate tag length:", len(candidate_tag))
-        print("Total <script openings in HTML:", script_count)
-        print("Exact candidate tag occurrences:", candidate_count)
-        print("Candidate tag found:", tag_position != -1)
-        print("Candidate tag at terminal position:", terminal_match)
-
-        
-        print("\n40 bytes before candidate tag:")
-        print(repr(preceding_40_bytes))
-
-        print("\nFirst 300 raw response bytes:")
-        print(repr(raw_content[:300]))
-
-        print("\nLast 300 raw response bytes:")
-        print(repr(raw_content[-300:]))
-
-        print("\nLast 300 HTML bytes:")
-        print(repr(html_bytes[-300:]))
-
-        # Save the extracted HTML for manual inspection
-        with open(path_test, "wb") as file:
-            file.write(html_bytes)
-
-        print("\nSaved extracted HTML to:", path_test)
-    
-'''
-
-
-TAG = re.compile(
-    rb'<script type="text/javascript"\s+src="/[A-Za-z0-9/_-]+"></script>(?=\s*</body>)',
-    re.IGNORECASE
-)
-
-def strip_injected_tag(raw):
-    cleaned, n = TAG.subn(b"", raw)
-    if n > 1:
-        raise ValueError(f"found {n} injected tags")
-    return cleaned, len(raw) - len(cleaned)
-
-
-def check_size(cleaned, doc_size):
-    if len(cleaned) != doc_size:
-        raise ValueError(f"size {len(cleaned)} != index {doc_size}")
-
-
-def extract_html(cleaned):
-    start = cleaned.find(b"<TEXT>")
-    end = cleaned.rfind(b"</TEXT>")
-    if start == -1 or end < start:
-        raise ValueError("no <TEXT> wrapper")
-    return cleaned[start + len(b"<TEXT"):end]
 
 
 if __name__ == "__main__":
@@ -352,9 +234,10 @@ if __name__ == "__main__":
         index = parse_filing_index(html, accession)
         print("Accession:",accession)
         for row in index.rows:
-            print(row.doc_type)
+            # print(row.doc_type)
             # byte_checker(idx_row=row, accession_with_dash=accession)
             if row.doc_type == "EX-99.1":
+                print(row.doc_type, row.doc_size, row.doc_location)
                 LINK_EX991 = f"https://www.sec.gov{row.doc_location}"
                 raw = requests.get(url=LINK_EX991, headers=headers, timeout=30).content
                 cleaned, n = strip_injected_tag(raw)
