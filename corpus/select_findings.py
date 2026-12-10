@@ -38,7 +38,6 @@ class Filing:
     items: frozenset      # 8-K item numbers, e.g. {"2.02", "9.01"}
 
 
-
 # Loading
 
 def load_filings(path: Path) -> tuple[str, list[Filing]]:
