@@ -52,10 +52,10 @@ def validate_download(raw, doc_type, doc_size):
     else:
         raise ValidationError(f"Unexpected doc type {doc_type}")
 
-    print(b"<TEXT>" in raw, b"<TEXT>" in content)
-    print(len(raw), len(content), doc_size)
-    print(content[:20])
-    print(content[-20:])
+    # print(b"<TEXT>" in raw, b"<TEXT>" in content)
+    # print(len(raw), len(content), doc_size)
+    # print(content[:20])
+    # print(content[-20:])
     # print(raw[:150], raw[-150:])
 
     return content, len(raw) - len(cleaned), removed

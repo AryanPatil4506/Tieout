@@ -1,7 +1,7 @@
 import os
 import json
 
-def write_atomic(path, data):
+def write_atomic(path: str, data):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp_path = path + ".tmp"
 
@@ -11,7 +11,7 @@ def write_atomic(path, data):
     os.replace(tmp_path, path)
 
 
-def append_journal(journal_path, record):
+def append_journal(journal_path: str, record):
     os.makedirs(os.path.dirname(journal_path) or ".", exist_ok=True)
     journal_line = (
         json.dumps(record, sort_keys=True) + "\n"
@@ -21,7 +21,7 @@ def append_journal(journal_path, record):
         f.write(journal_line)
 
 
-def recover_journal(journal_path):
+def recover_journal(journal_path: str):
     if not os.path.exists(journal_path):
         return []
 
