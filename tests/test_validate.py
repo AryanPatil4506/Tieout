@@ -5,6 +5,36 @@ HTML = b"<html><body><p>hi</p></body></html>\n"
 WRAP = b"<DOCUMENT>\n<TYPE>EX-99.1\n<TEXT>\n" + HTML + b"</TEXT>\n</DOCUMENT>\n"
 TAG = b'<script type="text/javascript"  src="/aB1/cD2"></script>'
 
+raw = (
+    b"<DOCUMENT>\n"
+    b"<TYPE>EX-99.1\n"
+    b"<SEQUENCE>2\n"
+    b"<FILENAME>sample_ex99.htm\n"
+    b"<DESCRIPTION>EXHIBIT 99.1\n"
+    b"<TEXT>\n"
+    b"<html>\n"
+    b"<head><title>Sample Filing</title></head>\n"
+    b"<body>\n"
+    b"<h1>Quarterly Results</h1>\n"
+    b"<p>Revenue increased by 12%.</p>\n"
+    b"""<script type="text/javascript" src="/injected_js"></script>"""
+    b"</body>\n"
+    b"</html>\n"
+    b"</TEXT>\n"
+    b"</DOCUMENT>\n"
+)
+
+expected_content = (
+    b"\n"
+    b"<html>\n"
+    b"<head><title>Sample Filing</title></head>\n"
+    b"<body>\n"
+    b"<h1>Quarterly Results</h1>\n"
+    b"<p>Revenue increased by 12%.</p>\n"
+    b"</body>\n"
+    b"</html>\n"
+)
+
 
 def with_tag(doc, n=1, tag=TAG):
     return doc.replace(b"</body>", tag * n + b"</body>")
@@ -35,3 +65,18 @@ def test_unmatched_tag_stops():
 def test_10q_with_wrapper_stops():
     with pytest.raises(ValidationError):
         validate_download(with_tag(WRAP), "10-Q", len(WRAP))
+
+
+def test_extract_text_content_and_doc_size():
+
+    tag = b"""<script type="text/javascript" src="/injected_js"></script>"""
+
+    content, bytes_removed, removed_bytes = validate_download(
+        raw=raw,
+        doc_type="EX-99.1",
+        doc_size=len(raw) - len(tag)
+    )
+
+    assert content == expected_content
+    assert bytes_removed == len(tag)
+    assert removed_bytes == tag
