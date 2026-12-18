@@ -25,18 +25,10 @@ from pydantic import BaseModel
 from bs4 import BeautifulSoup
 from pathlib import Path
 
-from corpus.validate import strip_injected_tag
+# from corpus.validate import strip_injected_tag
+# from corpus.select_findings import load_filings
 
 load_dotenv()
-
-
-class Filing(BaseModel):
-    form: str
-    filing_date: str      # ISO "YYYY-MM-DD"; string comparison is chronological
-    report_date: str      # period end for 10-Q/10-K; event date for 8-K
-    accession: str
-    primary_doc: str
-    items: frozenset      # 8-K item numbers, e.g. {"2.02", "9.01"}
 
 
 class FilingIndexRow(BaseModel):
@@ -136,7 +128,7 @@ def get_cik(company_ticker: str) -> str:
     return str(company_data["cik_str"])
 
 
-def get_submissions(company_ticker: str):
+def ensure_submissions(company_ticker: str):
 
     cik_str = get_cik(company_ticker)
 
@@ -145,31 +137,10 @@ def get_submissions(company_ticker: str):
     company_metadata_path = f"{METADATA_PATH}/{cik_str}.json"
     CIK_REQ_URL = f"{CIK_URL}/CIK{cik_str}.json"
 
-    data = _load_cache(PATH=company_metadata_path, file_type='json') if os.path.exists(company_metadata_path) else _fetch_and_cache(URL=CIK_REQ_URL, PATH=company_metadata_path, file_type='json')
+    if not os.path.exists(company_metadata_path):
+        _fetch_and_cache(URL=CIK_REQ_URL, PATH=company_metadata_path, file_type="json")
 
-    return data
-
-def load_filings(company_ticker: str) -> list[Filing]:
-
-    data = get_submissions(company_ticker)
-
-    recent = data["filings"]["recent"]
-    n = len(recent["form"])
-    items_col = recent.get("items", [""] * n)
-
-    filings = [
-        Filing(
-            form=recent["form"][i],
-            filing_date=recent["filingDate"][i],
-            report_date=recent["reportDate"][i],
-            accession=recent["accessionNumber"][i],
-            primary_doc=recent["primaryDocument"][i],
-            items=frozenset(s.strip() for s in items_col[i].split(",") if s.strip()),
-        )
-        for i in range(n)
-    ]
-
-    return filings
+    return company_metadata_path
 
 
 def fetch_filing_index(cik_unpadded: str, accession_with_dash: str):
@@ -219,7 +190,8 @@ def parse_filing_index(html: str, accession_number: str) -> FilingIndex:
 
 
 if __name__ == "__main__":
-    filings = load_filings(company_ticker="DDOG")
+    path = ensure_submissions(company_ticker="DDOG")
+    _, filings = load_filings(path=path)
     cik = get_cik(company_ticker="DDOG")
 
     accessions = [
