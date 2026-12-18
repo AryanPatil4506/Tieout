@@ -39,13 +39,27 @@ def lines(journal):
     return open(journal, "rb").read().count(b"\n")
 
 
+def actual_path(out, record):
+    return os.path.join(os.path.dirname(out), record["path"])
+
+
+def test_relative_path_is_recorded(tmp_path):
+    out, j = setup(tmp_path)
+    fetch = make_fetch()
+
+    row = make_row("a.htm")
+    rec = run(row, "acc-1", out, j, {}, fetch)
+
+    assert rec["path"] == "frozen/DDOG_acc-1_EX-99.1.html"
+
+
 def test_fresh_two_documents(tmp_path):
     out, j = setup(tmp_path)
     fetch = make_fetch()
     r1 = run(make_row("a.htm"), "acc-1", out, j, {}, fetch)
     r2 = run(make_row("b.htm"), "acc-2", out, j, {}, fetch)
     assert r1['path'] != r2['path']
-    assert open(r1['path'], 'rb').read() != open(r2['path'], 'rb').read()
+    assert open(actual_path(out, r1), 'rb').read() != open(actual_path(out, r2), 'rb').read()
     assert lines(j) == 2
 
 
@@ -88,12 +102,12 @@ def test_changed_byte_raises(tmp_path):
     fetch = make_fetch()
     row = make_row("a.htm")
     rec = run(row, "acc-1", out, j, {}, fetch)
-    data = open(rec["path"], "rb").read()
+    data = open(actual_path(out, rec), "rb").read()
     bad = b"X" + data[1:]
-    open(rec["path"], "wb").write(bad)
+    open(actual_path(out, rec), "wb").write(bad)
     with pytest.raises(ValueError):
         run(row, "acc-1", out, j, make_done(j), fetch)
-    assert open(rec["path"], "rb").read() == bad
+    assert open(actual_path(out, rec), "rb").read() == bad
     assert len(fetch.calls) == 1
 
 
@@ -102,7 +116,7 @@ def test_size_is_stored_size(tmp_path):
     fetch = make_fetch()
     row = make_row("a.htm")
     rec = run(row, "acc-1", out, j, {}, fetch)
-    assert rec["size"] == len(open(rec["path"], "rb").read())
+    assert rec["size"] == len(open(actual_path(out, rec), "rb").read())
     run(row, "acc-1", out, j, make_done(j), fetch)
     assert len(fetch.calls) == 1
 
@@ -112,6 +126,16 @@ def test_missing_journaled_file_raises(tmp_path):
     fetch = make_fetch()
     row = make_row("a.htm")
     rec = run(row, "acc-1", out, j, {}, fetch)
-    os.remove(rec["path"])
+    os.remove(actual_path(out, rec))
     with pytest.raises(ValueError):
         run(row, "acc-1", out, j, make_done(j), fetch)
+
+
+def test_journaled_record_with_other_split_raises(tmp_path):
+    out, j = setup(tmp_path)
+    fetch = make_fetch()
+    row = make_row("a.htm")
+    freeze_document(row, "acc-1", "pair1", "eval", "DDOG", out, j, {}, fetch=fetch)
+    with pytest.raises(ValueError):
+        freeze_document(row, "acc-1", "pair1", "train", "DDOG", out, j, make_done(j), fetch=fetch)
+    assert len(fetch.calls) == 1
