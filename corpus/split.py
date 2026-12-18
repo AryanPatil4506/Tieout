@@ -1,4 +1,4 @@
-from select_findings import DATA_DIR, select, make_index_getter, Filing
+from corpus.select_findings import DATA_DIR, select, make_index_getter, Filing
 
 def split(pairs: list[tuple[Filing, Filing]], cutoff: str):
     train = [(fin, e) for fin, e in pairs if fin.report_date < cutoff]
