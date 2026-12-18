@@ -80,3 +80,47 @@ def test_extract_text_content_and_doc_size():
     assert content == expected_content
     assert bytes_removed == len(tag)
     assert removed_bytes == tag
+
+
+def test_extraction_start_shifted_one_byte(monkeypatch):
+    import corpus.validate as validator
+
+    original = validator.validate_download
+
+    def shifted_start(*args, **kwargs):
+        content, bytes_removed, removed_bytes = original(*args, **kwargs)
+        return content[1:], bytes_removed, removed_bytes
+
+    monkeypatch.setattr(validator, "validate_download", shifted_start)
+
+    with pytest.raises(AssertionError):
+        content, _, _ = validator.validate_download(
+            raw=raw,
+            doc_type="EX-99.1",
+            doc_size=len(raw) - len(
+                b'<script type="text/javascript" src="/injected_js"></script>'
+            )
+        )
+        assert content == expected_content
+
+
+def test_extraction_end_shifted_one_byte(monkeypatch):
+    import corpus.validate as validator
+
+    original = validator.validate_download
+
+    def shifted_end(*args, **kwargs):
+        content, bytes_removed, removed_bytes = original(*args, **kwargs)
+        return content[:-1], bytes_removed, removed_bytes
+
+    monkeypatch.setattr(validator, "validate_download", shifted_end)
+
+    with pytest.raises(AssertionError):
+        content, _, _ = validator.validate_download(
+            raw=raw,
+            doc_type="EX-99.1",
+            doc_size=len(raw) - len(
+                b'<script type="text/javascript" src="/injected_js"></script>'
+            )
+        )
+        assert content == expected_content
