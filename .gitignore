@@ -33,5 +33,4 @@ models/
 .DS_Store
 
 # Freeze baseline
-/frozen/
 /journal.jsonl
