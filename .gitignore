@@ -35,4 +35,3 @@ models/
 # Freeze baseline
 /frozen/
 /journal.jsonl
-/manifest.jsonl
