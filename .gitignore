@@ -34,3 +34,6 @@ models/
 
 # Freeze baseline
 /journal.jsonl
+
+# Prepared manifest files
+/prepared
