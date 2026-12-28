@@ -1,8 +1,5 @@
 import re
-import os
 from lxml import etree
-import json
-from corpus.config import PROJECT_ROOT
 
 
 IX_NS = "http://www.xbrl.org/2013/inlineXBRL"
